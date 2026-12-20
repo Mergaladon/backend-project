@@ -25,3 +25,15 @@ class User(db.Model):
             return check_password_hash(self.password_hash, candidate_password)
         except ValueError:
             return False
+
+
+class Event(db.Model):
+    __tablename__ = "events"
+
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(150), nullable=False)
+    description = db.Column(db.Text, nullable=True)
+    starts_at = db.Column(db.DateTime, nullable=False)
+    location = db.Column(db.String(255), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
