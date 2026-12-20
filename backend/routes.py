@@ -297,3 +297,15 @@ def create_owned_event():
 def list_owned_events():
     events = _OwnedEvent.query.filter_by(user_id=g.current_user_id).all()
     return jsonify([_event_json(event) for event in events]), 200
+
+
+@main_bp.get("/events/<int:event_id>")
+@require_auth
+def get_owned_event(event_id):
+    # SQLite integer primary keys are signed 64-bit values.
+    event = None
+    if event_id <= 2**63 - 1:
+        event = _OwnedEvent.query.filter_by(id=event_id, user_id=g.current_user_id).one_or_none()
+    if event is None:
+        return jsonify(code="not_found", message="Event not found"), 404
+    return jsonify(_event_json(event)), 200
