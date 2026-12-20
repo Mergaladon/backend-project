@@ -12,6 +12,9 @@ from werkzeug.security import generate_password_hash
 from extensions import db
 from .models import User
 
+from datetime import datetime as _EventDateTime, timezone as _event_timezone
+from .models import Event as _OwnedEvent
+
 main_bp = Blueprint("main", __name__)
 
 
@@ -225,3 +228,72 @@ def me():
         return jsonify(error="User not found"), 404
 
     return jsonify(_profile_json(user)), 200
+
+def _event_json(event):
+    return {
+        "id": event.id,
+        "title": event.title,
+        "description": event.description,
+        "starts_at": _event_utc_isoformat(event.starts_at),
+        "location": event.location,
+        "created_at": _event_utc_isoformat(event.created_at),
+        "user_id": event.user_id,
+    }
+
+
+def _event_utc_isoformat(value):
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=_event_timezone.utc)
+    return value.astimezone(_event_timezone.utc).isoformat()
+
+
+def _event_validation_error(message):
+    return jsonify(code="validation_error", message=message), 400
+
+
+@main_bp.post("/events")
+@require_auth
+def create_owned_event():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return _event_validation_error("Request body must be a JSON object.")
+    if data.keys() - {"title", "description", "starts_at", "location"}:
+        return _event_validation_error("Only title, description, starts_at, and location are accepted.")
+
+    title = data.get("title")
+    if not isinstance(title, str) or not (1 <= len(title.strip()) <= 150):
+        return _event_validation_error("Title must be 1 to 150 characters.")
+    location = data.get("location")
+    if not isinstance(location, str) or not (1 <= len(location.strip()) <= 255):
+        return _event_validation_error("Location must be 1 to 255 characters.")
+    description = data.get("description")
+    if description is not None and not isinstance(description, str):
+        return _event_validation_error("Description must be a string or null.")
+
+    raw_start = data.get("starts_at")
+    if not isinstance(raw_start, str) or "T" not in raw_start:
+        return _event_validation_error("starts_at must be an ISO 8601 datetime.")
+    try:
+        starts_at = _EventDateTime.fromisoformat(raw_start)
+        if starts_at.tzinfo is not None:
+            starts_at = starts_at.astimezone(_event_timezone.utc).replace(tzinfo=None)
+    except (ValueError, OverflowError):
+        return _event_validation_error("starts_at must be an ISO 8601 datetime.")
+
+    event = _OwnedEvent(
+        title=title.strip(),
+        description=description,
+        starts_at=starts_at,
+        location=location.strip(),
+        user_id=g.current_user_id,
+    )
+    db.session.add(event)
+    db.session.commit()
+    return jsonify(_event_json(event)), 201
+
+
+@main_bp.get("/events")
+@require_auth
+def list_owned_events():
+    events = _OwnedEvent.query.filter_by(user_id=g.current_user_id).all()
+    return jsonify([_event_json(event) for event in events]), 200
