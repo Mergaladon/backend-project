@@ -27,6 +27,9 @@ class User(db.Model):
             return False
 
 
+    events = db.relationship("Event", back_populates="user")
+
+
 class Event(db.Model):
     __tablename__ = "events"
 
@@ -37,3 +40,6 @@ class Event(db.Model):
     location = db.Column(db.String(255), nullable=False)
     created_at = db.Column(db.DateTime, nullable=False, server_default=db.func.now())
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+
+
+    user = db.relationship("User", back_populates="events")
