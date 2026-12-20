@@ -1,7 +1,6 @@
 import re
 
 from flask import Blueprint, jsonify, request
-
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash
 
@@ -24,20 +23,29 @@ def health():
 @main_bp.route("/register", methods=["POST"])
 def register():
     data = request.get_json(silent=True)
+
     if not isinstance(data, dict):
         data = {}
 
     email = data.get("email")
     password = data.get("password")
-    if not all(isinstance(value, str) and value.strip() for value in (email, password)):
+
+    if not all(
+        isinstance(value, str) and value.strip()
+        for value in (email, password)
+    ):
         return {
             "code": "validation_error",
             "message": "Email and password are required",
         }, 400
 
     email = email.strip()
+
     if not re.fullmatch(r"[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+", email):
-        return {"code": "validation_error", "message": "Invalid email format"}, 400
+        return {
+            "code": "validation_error",
+            "message": "Invalid email format",
+        }, 400
 
     if len(password) < 8:
         return {
@@ -64,3 +72,33 @@ def register():
         "email": user.email,
         "created_at": user.created_at.isoformat(),
     }, 201
+
+
+@main_bp.route("/login", methods=["POST"])
+def login():
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        data = {}
+
+    email = data.get("email")
+    password = data.get("password")
+
+    if not all(
+        isinstance(value, str) and value.strip()
+        for value in (email, password)
+    ):
+        return {
+            "code": "validation_error",
+            "message": "Email and password are required",
+        }, 400
+
+    user = User.query.filter_by(email=email.strip()).first()
+
+    if user is None or not user.check_password(password):
+        return {
+            "code": "invalid_credentials",
+            "message": "Invalid email or password",
+        }, 401
+
+    return {"id": user.id, "email": user.email}, 200
