@@ -15,6 +15,9 @@ from .models import User
 from datetime import datetime as _EventDateTime, timezone as _event_timezone
 from .models import Event as _OwnedEvent
 
+from .api_errors import APIError
+from .event_validation import validate_event_body
+
 main_bp = Blueprint("main", __name__)
 
 
@@ -247,46 +250,11 @@ def _event_utc_isoformat(value):
     return value.astimezone(_event_timezone.utc).isoformat()
 
 
-def _event_validation_error(message):
-    return jsonify(code="validation_error", message=message), 400
-
-
 @main_bp.post("/events")
 @require_auth
 def create_owned_event():
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict):
-        return _event_validation_error("Request body must be a JSON object.")
-    if data.keys() - {"title", "description", "starts_at", "location"}:
-        return _event_validation_error("Only title, description, starts_at, and location are accepted.")
-
-    title = data.get("title")
-    if not isinstance(title, str) or not (1 <= len(title.strip()) <= 150):
-        return _event_validation_error("Title must be 1 to 150 characters.")
-    location = data.get("location")
-    if not isinstance(location, str) or not (1 <= len(location.strip()) <= 255):
-        return _event_validation_error("Location must be 1 to 255 characters.")
-    description = data.get("description")
-    if description is not None and not isinstance(description, str):
-        return _event_validation_error("Description must be a string or null.")
-
-    raw_start = data.get("starts_at")
-    if not isinstance(raw_start, str) or "T" not in raw_start:
-        return _event_validation_error("starts_at must be an ISO 8601 datetime.")
-    try:
-        starts_at = _EventDateTime.fromisoformat(raw_start)
-        if starts_at.tzinfo is not None:
-            starts_at = starts_at.astimezone(_event_timezone.utc).replace(tzinfo=None)
-    except (ValueError, OverflowError):
-        return _event_validation_error("starts_at must be an ISO 8601 datetime.")
-
-    event = _OwnedEvent(
-        title=title.strip(),
-        description=description,
-        starts_at=starts_at,
-        location=location.strip(),
-        user_id=g.current_user_id,
-    )
+    data = validate_event_body()
+    event = _OwnedEvent(**data, user_id=g.current_user_id)
     db.session.add(event)
     db.session.commit()
     return jsonify(_event_json(event)), 201
@@ -299,61 +267,30 @@ def list_owned_events():
     return jsonify([_event_json(event) for event in events]), 200
 
 
+def _event_for_request(event_id):
+    # SQLite integer primary keys are signed 64-bit values.
+    event = db.session.get(_OwnedEvent, event_id) if event_id <= 2**63 - 1 else None
+    if event is None:
+        raise APIError(404, "Event not found")
+    if event.user_id != g.current_user_id:
+        raise APIError(403, "You do not own this event")
+    return event
+
+
 @main_bp.get("/events/<int:event_id>")
 @require_auth
 def get_owned_event(event_id):
     # SQLite integer primary keys are signed 64-bit values.
-    event = None
-    if event_id <= 2**63 - 1:
-        event = _OwnedEvent.query.filter_by(id=event_id, user_id=g.current_user_id).one_or_none()
-    if event is None:
-        return jsonify(code="not_found", message="Event not found"), 404
+    event = _event_for_request(event_id)
     return jsonify(_event_json(event)), 200
-
-
-def _event_for_write(event_id):
-    if event_id > 2**63 - 1:
-        return None
-    return _OwnedEvent.query.filter_by(id=event_id, user_id=g.current_user_id).one_or_none()
 
 
 @main_bp.patch("/events/<int:event_id>")
 @require_auth
 def update_owned_event(event_id):
-    event = _event_for_write(event_id)
-    if event is None:
-        return jsonify(code="not_found", message="Event not found"), 404
-
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict) or not data:
-        return _event_validation_error("Request body must be a nonempty JSON object.")
-    if data.keys() - {"title", "description", "starts_at", "location"}:
-        return _event_validation_error("Only title, description, starts_at, and location are accepted.")
-
-    for field, limit in (("title", 150), ("location", 255)):
-        if field in data:
-            value = data[field]
-            if not isinstance(value, str) or not (1 <= len(value.strip()) <= limit):
-                return _event_validation_error(f"{field.capitalize()} must be 1 to {limit} characters.")
-            data[field] = value.strip()
-
-    description = data.get("description")
-    if description is not None and not isinstance(description, str):
-        return _event_validation_error("Description must be a string or null.")
-
-    if "starts_at" in data:
-        raw_start = data["starts_at"]
-        if not isinstance(raw_start, str) or "T" not in raw_start:
-            return _event_validation_error("starts_at must be an ISO 8601 datetime.")
-        try:
-            starts_at = _EventDateTime.fromisoformat(raw_start)
-            if starts_at.tzinfo is not None:
-                starts_at = starts_at.astimezone(_event_timezone.utc).replace(tzinfo=None)
-        except (ValueError, OverflowError):
-            return _event_validation_error("starts_at must be an ISO 8601 datetime.")
-        data["starts_at"] = starts_at
-
-    for field, value in data.items():
+    event = _event_for_request(event_id)
+    changes = validate_event_body(partial=True)
+    for field, value in changes.items():
         setattr(event, field, value)
     db.session.commit()
     return jsonify(_event_json(event)), 200
@@ -362,9 +299,7 @@ def update_owned_event(event_id):
 @main_bp.delete("/events/<int:event_id>")
 @require_auth
 def delete_owned_event(event_id):
-    event = _event_for_write(event_id)
-    if event is None:
-        return jsonify(code="not_found", message="Event not found"), 404
+    event = _event_for_request(event_id)
     db.session.delete(event)
     db.session.commit()
     return "", 204

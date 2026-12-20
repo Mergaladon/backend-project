@@ -11,6 +11,9 @@ from .config import CONFIGS
 
 from .routes import main_bp
 
+from .api_errors import register_error_handlers
+
+
 def create_app(config_name):
     app = Flask(__name__)
     app.config.from_object(CONFIGS[config_name])
@@ -29,4 +32,5 @@ def create_app(config_name):
     if app.config["JWT_ACCESS_TOKEN_SECONDS"] <= 0:
         raise ValueError("JWT_ACCESS_TOKEN_SECONDS must be greater than zero")
 
+    register_error_handlers(app)
     return app
