@@ -20,6 +20,8 @@ class User(db.Model):
         server_default=db.func.now(),
     )
 
+
+    role = db.Column(db.String(20), nullable=False, default="user", server_default="user")
     def check_password(self, candidate_password):
         try:
             return check_password_hash(self.password_hash, candidate_password)

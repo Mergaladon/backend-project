@@ -12,11 +12,13 @@ from werkzeug.security import generate_password_hash
 from extensions import db
 from .models import User
 
-from datetime import datetime as _EventDateTime, timezone as _event_timezone
+from datetime import datetime as _EventDateTime
 from .models import Event as _OwnedEvent
 
 from .api_errors import APIError
 from .event_validation import validate_event_body
+
+from .event_routes import _event_json, list_owned_events
 
 main_bp = Blueprint("main", __name__)
 
@@ -232,24 +234,6 @@ def me():
 
     return jsonify(_profile_json(user)), 200
 
-def _event_json(event):
-    return {
-        "id": event.id,
-        "title": event.title,
-        "description": event.description,
-        "starts_at": _event_utc_isoformat(event.starts_at),
-        "location": event.location,
-        "created_at": _event_utc_isoformat(event.created_at),
-        "user_id": event.user_id,
-    }
-
-
-def _event_utc_isoformat(value):
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=_event_timezone.utc)
-    return value.astimezone(_event_timezone.utc).isoformat()
-
-
 @main_bp.post("/events")
 @require_auth
 def create_owned_event():
@@ -260,11 +244,7 @@ def create_owned_event():
     return jsonify(_event_json(event)), 201
 
 
-@main_bp.get("/events")
-@require_auth
-def list_owned_events():
-    events = _OwnedEvent.query.filter_by(user_id=g.current_user_id).all()
-    return jsonify([_event_json(event) for event in events]), 200
+main_bp.get("/events")(require_auth(list_owned_events))
 
 
 def _event_for_request(event_id):
@@ -303,3 +283,14 @@ def delete_owned_event(event_id):
     db.session.delete(event)
     db.session.commit()
     return "", 204
+
+
+@main_bp.get("/admin/dashboard")
+@require_auth
+def admin_dashboard():
+    user = db.session.get(User, g.current_user_id)
+    if user is None:
+        raise APIError(401, "User not found")
+    if user.role != "admin":
+        raise APIError(403, "Admin role required")
+    return jsonify(message="Welcome, admin"), 200
