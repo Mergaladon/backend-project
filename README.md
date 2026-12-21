@@ -45,8 +45,7 @@ Install Docker with the Docker Compose plugin. On macOS, start Docker
 Desktop. Clone this repository and run the following commands from its root.
 
 ```sh
-REPO_URL="paste-your-repository-url-here"
-git clone "$REPO_URL" backend-project
+git clone --branch unit-3-events https://github.com/Mergaladon/backend-project.git backend-project
 cd backend-project
 cp .env.example .env
 ```
@@ -66,11 +65,13 @@ Use letters, digits and underscores for the database name and user, and use
 the generated hexadecimal password as-is so the connection URL needs no
 escaping. Keep the database credentials the same when reusing an initialized volume.
 
+If port 5050 is already in use, run `export COMPOSE_WEB_PORT=5051` before starting Compose.
+
 ```sh
 docker compose up -d --build
 docker compose ps
 docker compose exec web flask db upgrade
-curl -fsS http://localhost:5050/health
+curl -fsS http://localhost:${COMPOSE_WEB_PORT:-5050}/health
 ```
 
 ### Verify registration, login, and an event
@@ -79,7 +80,7 @@ Run these commands in the same shell with Python 3 available. The example
 generates credentials for a disposable test account.
 
 ```sh
-base=http://localhost:5050
+base=http://localhost:${COMPOSE_WEB_PORT:-5050}
 email="compose-$(date +%s)@example.test"
 password=$(openssl rand -hex 16)
 credentials=$(printf '{"email":"%s","password":"%s"}' "$email" "$password")

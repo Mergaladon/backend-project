@@ -27,7 +27,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       JWT_SECRET_KEY: ${JWT_SECRET:?Set JWT_SECRET in .env}
     ports:
-      - "127.0.0.1:5050:5000"
+      - "127.0.0.1:${COMPOSE_WEB_PORT:-5050}:5000"
     depends_on:
       db:
         condition: service_healthy
