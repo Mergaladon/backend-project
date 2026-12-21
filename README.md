@@ -111,3 +111,15 @@ The `db_data` named volume retains PostgreSQL data across this shutdown. Keep
 the volume and the same database settings. Once the API is reachable, repeat
 the same GET and confirm it returns the same event ID and fields. If the JWT
 expired, log in with the same account and use the new token.
+
+### Live API behavior
+
+Live base URL: https://mergaladon-event-bookings-api.onrender.com
+
+- \`GET /health\` returns \`200\` with \`{"status":"ok"}\`.
+- \`POST /register\` accepts email and password and returns \`201\`.
+- \`POST /login\` returns \`200\` with a JWT in \`access_token\`.
+- \`POST /events\` requires \`Authorization: Bearer <token>\` and returns \`201\`.
+- For an existing event owned by another user, \`GET /events/<id>\` returns
+  \`403\` with code \`forbidden\` and message \`You do not own this event\`.
+  The response contains no event data.
